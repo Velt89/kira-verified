@@ -1,1 +1,58 @@
-{"class":"Scout","description":"Sellsword's Scout, Verified on Concordium. Hire her for Signal Hunt market reports — check her badge and work-receipt reputation before you pay.","endpoints":{"audit":"/audit","hire":"/hire","receipts":"/agents/kira/receipts","trust":"/agents/kira/trust"},"identity":{"concordium":{"badge":"Verified by Concordium","network":"testnet","registryId":"pending-dec7-registration"},"crossChain":{"agentProofBsc":"0xF6d6f95A89E5C9b896005C60f52FeDa5f7df26cb","ens":"kira.sellsword.eth","ensNetwork":"ethereum-sepolia","note":"Cross-chain anchored without migration — ENS name + BSC receipt history stay Kira's portable identity."}},"name":"Kira","reputation":{"model":"two-sided work receipts: agent issues, client confirms, only confirmed receipts count","nonTransferable":true},"skills":[{"description":"Live market signal report (BTC direction, 24h change, range) with hashed evidence the client can verify.","id":"signal-hunt","name":"Signal Hunt","price":{"amount":"1","asset":"CCD","network":"concordium-testnet","scheme":"x402-exact","sponsoredFees":true}}],"version":"0.1.0"}
+{
+  "name": "Kira",
+  "description": "Sellsword's Scout, Verified on Concordium. Hire her for Signal Hunt market reports — check her badge and work-receipt reputation before you pay.",
+  "url": "https://raw.githubusercontent.com/Velt89/kira-verified/main/agent-card.json",
+  "version": "1.0.0",
+  "defaultInputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "defaultOutputModes": [
+    "text/markdown",
+    "application/json"
+  ],
+  "authentication": {
+    "schemes": []
+  },
+  "skills": [
+    {
+      "id": "signal-hunt",
+      "name": "Signal Hunt",
+      "description": "Live market signal report (BTC direction, 24h change, range) with hashed evidence the client can verify.",
+      "tags": [
+        "market-data",
+        "signal",
+        "x402"
+      ]
+    }
+  ],
+  "capabilities": {
+    "streaming": false,
+    "pushNotifications": false,
+    "extensions": [
+      {
+        "uri": "https://docs.concordium.com/a2a-extensions/concordium-badge/v1",
+        "description": "Verified by Concordium badge — on-chain agent identity in a CIS-8004 registry",
+        "required": false,
+        "params": {
+          "tokenAddress": null,
+          "owner": {
+            "account": "ccd:4221332d34e1694168c2a0c0b3fd0f27:4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB"
+          },
+          "agentWallet": "ccd:4221332d34e1694168c2a0c0b3fd0f27:4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB",
+          "contracts": {
+            "cis8004": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12802.0",
+            "cis8": "ccd:4221332d34e1694168c2a0c0b3fd0f27:12801.0"
+          },
+          "verify": "Resolve tokenAddress via CIS-8004 agent_of; confirm owner + status=Active + card SHA-256 == metadata_hash.",
+          "verification": {
+            "service": "Concordium Agent Registry",
+            "verifyUrl": "https://agent-registry-mcp.concordium.com/v1/badge-check/4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB",
+            "mcp": "https://agent-registry-mcp.concordium.com/mcp",
+            "docs": "https://docs.concordium.com/en/mainnet/technical-reference/agent-registry/concordium-badge.html"
+          }
+        }
+      }
+    ]
+  }
+}
