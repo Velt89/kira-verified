@@ -59,9 +59,6 @@ export async function checkBadge(badgeAddress) {
   return { ok: res.ok, status: res.status, body };
 }
 
-let badgeCache = { at: 0, value: null };
-const BADGE_CACHE_MS = 30000;
-
 export async function verifyBadge(agent) {
   const checkedAt = new Date().toISOString();
   if (chainMode() === "demo") {
@@ -87,9 +84,8 @@ export async function verifyBadge(agent) {
       source: "registry-testnet (no badge registered)",
     };
   }
-  if (Date.now() - badgeCache.at < BADGE_CACHE_MS && badgeCache.value) {
-    return { ...badgeCache.value, checkedAt };
-  }
+  // No caching: every verdict is a fresh live read, so a revoked or
+  // changed badge can never ride a stale "verified".
   try {
     const [record, badge] = await Promise.all([
       readRegistryAgent(agent.registryId),
@@ -98,13 +94,15 @@ export async function verifyBadge(agent) {
     const rec = record.agent ?? record;
     const active = rec.status === "Active";
     const ownerMatches = agent.account && rec.owner_account === agent.account;
-    // check_badge reports badge_valid + per-check booleans (verified live
-    // Dec 4). Require an explicit valid verdict — never pass on missing fields.
-    const badgeOk =
-      badge.ok &&
-      (badge.body?.badge_valid === true || badge.body?.valid === true || badge.body?.verified === true);
-    const verified = Boolean(active && ownerMatches && badgeOk);
-    const value = {
+    const expectedUri = agent.card?.url ?? null;
+    const uriMatches = !expectedUri || !rec.agent_uri || rec.agent_uri === expectedUri;
+    const tokenMatches =
+      rec.token_id == null || String(rec.token_id) === String(agent.registryId);
+    // check_badge reports badge_valid (verified live Dec 4). Require that
+    // exact field to be true — never pass on missing or alternate fields.
+    const badgeOk = badge.ok && badge.body?.badge_valid === true;
+    const verified = Boolean(active && ownerMatches && uriMatches && tokenMatches && badgeOk);
+    return {
       verified,
       label: verified ? "Verified by Concordium" : "Badge check failed",
       registryId: agent.registryId,
@@ -115,8 +113,6 @@ export async function verifyBadge(agent) {
       checkedAt,
       source: "registry-testnet (indexer + check-badge, live)",
     };
-    badgeCache = { at: Date.now(), value };
-    return value;
   } catch (e) {
     return {
       verified: false,

@@ -8,7 +8,28 @@
 // @x402/concordium exact-scheme wire shape (sender-signed V1 sponsored tx,
 // facilitator adds sponsor signature) with a self-hosted facilitator.
 // Demo mode keeps the labeled demo settlement for unit tests.
-import { anchorHash, chainMode, settleSponsoredPayment, accountEnv } from "./concordium.js";
+import { anchorHash, buildSponsoredPayment, chainMode, settleSponsoredPayment, accountEnv } from "./concordium.js";
+
+// Concordium account addresses are 50-char base58. The sender check applies
+// only when the client identifies by account address; demo identities
+// (e.g. "demo-client") skip it by design.
+export function isConcordiumAddress(value) {
+  return typeof value === "string" && /^[1-9A-HJ-NP-Za-km-z]{50}$/.test(value);
+}
+
+// Server-signed payment for the board's testnet demo client. The demo
+// Client account lives server-side (testnet only, rate-limited by the
+// caller); production x402 clients sign in their own wallet and POST the
+// same x-payment header to /hire.
+export async function buildDemoPayment(agent) {
+  if (chainMode() === "demo") return "demo-paid";
+  return buildSponsoredPayment({
+    fromRole: "CLIENT",
+    toAddress: agent.account,
+    amountCcd: agent.priceCcd,
+    sponsorAddress: accountEnv("SPONSOR").address,
+  });
+}
 
 export function paymentRequirements(agent) {
   const testnet = chainMode() === "testnet";
@@ -45,6 +66,6 @@ export async function settlePayment(req, agent, expectedFrom) {
   return settleSponsoredPayment(header, {
     expectedTo: agent.account,
     expectedAmountCcd: agent.priceCcd,
-    expectedFrom: expectedFrom && expectedFrom.startsWith("3") ? expectedFrom : undefined,
+    expectedFrom: isConcordiumAddress(expectedFrom) ? expectedFrom : undefined,
   });
 }

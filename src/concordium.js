@@ -136,22 +136,44 @@ function expiryFromNow(web, minutes = 10) {
   return web.TransactionExpiry.fromDate(new Date(Date.now() + minutes * 60 * 1000));
 }
 
+// Serialize RegisterData sends within this isolate: parallel anchors would
+// otherwise race on the account nonce (two sends fetching the same nonce,
+// one rejected). Each send waits for finalization before the next starts.
+let anchorQueue = Promise.resolve();
+function withAnchorLock(fn) {
+  const run = anchorQueue.then(fn, fn);
+  anchorQueue = run.catch(() => {});
+  return run;
+}
+
 // Send a RegisterData tx anchoring `dataHex` (<=256 bytes) from `role`'s
 // account. Returns { txHash, explorerUrl, blockHash } after finalization.
+// One retry with a fresh nonce covers cross-isolate nonce races.
 export async function sendRegisterData(role, dataHex) {
-  const { web } = await loadSdk();
-  const client = await getClient();
-  const { address } = accountEnv(role);
-  const sender = web.AccountAddress.fromBase58(address);
-  const nonce = await nextNonce(client, web, address);
-  const data = new web.DataBlob(Uint8Array.from(Buffer.from(dataHex, "hex")).buffer);
-  const signable = web.Transaction.registerData({ data })
-    .addMetadata({ sender, nonce, expiry: expiryFromNow(web) })
-    .build();
-  const finalized = await web.Transaction.signAndFinalize(signable, await signerFor(role));
-  const txHash = await broadcastFinalized(client, web, finalized);
-  const summary = await waitFinalized(client, txHash);
-  return { txHash, explorerUrl: explorerTxUrl(txHash), blockHash: summary.blockHash };
+  return withAnchorLock(async () => {
+    const { web } = await loadSdk();
+    const client = await getClient();
+    const { address } = accountEnv(role);
+    const sender = web.AccountAddress.fromBase58(address);
+    let lastError = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      try {
+        const nonce = await nextNonce(client, web, address);
+        const data = new web.DataBlob(Uint8Array.from(Buffer.from(dataHex, "hex")).buffer);
+        const signable = web.Transaction.registerData({ data })
+          .addMetadata({ sender, nonce, expiry: expiryFromNow(web) })
+          .build();
+        const finalized = await web.Transaction.signAndFinalize(signable, await signerFor(role));
+        const txHash = await broadcastFinalized(client, web, finalized);
+        const summary = await waitFinalized(client, txHash);
+        return { txHash, explorerUrl: explorerTxUrl(txHash), blockHash: summary.blockHash };
+      } catch (e) {
+        lastError = e;
+        if (!/nonce|sequence|already|rejected/i.test(e.message)) throw e;
+      }
+    }
+    throw lastError;
+  });
 }
 
 // Anchor a hash on-chain via a RegisterData transaction.
@@ -222,8 +244,28 @@ export async function settleSponsoredPayment(paymentB64, { expectedTo, expectedA
     : null;
   if (namedSponsor !== sponsorAddress) throw new Error("payment does not name this facilitator as sponsor");
 
+  // Reject expired payments before touching the chain.
+  try {
+    const expiryDate = web.TransactionExpiry.toDate(signable.header.expiry);
+    if (expiryDate.getTime() <= Date.now()) throw new Error("payment expired");
+  } catch (e) {
+    if (e.message === "payment expired") throw e;
+    // Expiry shape unexpected — the chain remains the final arbiter.
+  }
+
   // Verify the sender signature against on-chain account info before sponsoring.
   const accountInfo = await client.getAccountInfo(web.AccountAddress.fromBase58(from));
+  // Replay / nonce-gap guard: the payment nonce must be the account's next
+  // nonce. A settled payment's nonce is consumed, so a replayed x-payment
+  // is rejected here instead of double-settling.
+  try {
+    const paymentNonce = BigInt(signable.header.nonce.toString());
+    const accountNonce = BigInt(accountInfo.accountNonce.toString());
+    if (paymentNonce < accountNonce) throw new Error("payment nonce already used (replay rejected)");
+    if (paymentNonce > accountNonce) throw new Error("payment nonce gap (stale or out-of-order payment)");
+  } catch (e) {
+    if (/replay|nonce gap/.test(e.message)) throw e;
+  }
   const sigOk = await web.Transaction.verifySignature(
     signable,
     signable.signatures.sender,
@@ -234,7 +276,28 @@ export async function settleSponsoredPayment(paymentB64, { expectedTo, expectedA
   const sponsored = await web.Transaction.sponsor(signable, await signerFor("SPONSOR"));
   const finalized = web.Transaction.finalize(sponsored);
   const txHash = await broadcastFinalized(client, web, finalized);
-  const summary = await waitFinalized(client, txHash);
+  let summary;
+  try {
+    summary = await waitFinalized(client, txHash);
+  } catch (e) {
+    // Broadcast succeeded but finalization is unconfirmed: the payment may
+    // still land. Surface the txHash so the caller can record a
+    // settlement-pending hire instead of silently losing a paid hire.
+    const status = await client
+      .getBlockItemStatus(web.TransactionHash.fromHexString(txHash))
+      .catch(() => null);
+    if (status?.status === "finalized" && status.outcome) {
+      summary = {
+        ...status.outcome,
+        blockHash: status.outcome.blockHash ? web.BlockHash.toHexString(status.outcome.blockHash) : status.outcome.blockHash,
+      };
+    } else {
+      const err = new Error(`settlement broadcast but finalization unconfirmed: ${e.message}`);
+      err.txHash = txHash;
+      err.settlementUnknown = true;
+      throw err;
+    }
+  }
   // Transfer summaries carry `transfer: {tag:"Transferred", amount, to}`
   // (verified live Dec 4); contract summaries carry events instead.
   const s = summary.summary ?? {};

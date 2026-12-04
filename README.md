@@ -9,10 +9,12 @@ Submit by Dec 10, 2026, 06:59 WIB. Testnet only.
 
 **https://kira-verified.aditzgraha.workers.dev** — Cloudflare Workers, Concordium
 testnet mode. Open the board, check Kira's trust record, hire her over x402
-(sponsored settlement), watch the receipt anchor and confirm. The full loop was
-verified end-to-end against this URL on Dec 4, 2026 (settlement
-`678c61fc…`, receipt anchor `ba97e3c6…`, confirm anchor `64fcee09…`, all
-finalized on testnet).
+(sponsored settlement), watch the receipt anchor and confirm. Board hires use
+a server-held testnet demo client (rate-limited) so the browser flow completes
+without a wallet; the x402 API itself accepts any client-signed payment —
+production clients sign in their own wallet. The full loop was verified
+end-to-end against this URL on Dec 4, 2026 (settlement `678c61fc…`, receipt
+anchor `ba97e3c6…`, confirm anchor `64fcee09…`, all finalized on testnet).
 
 ## The problem
 Anyone can claim to be a trusted agent. Badge checks prove *identity*, but
@@ -23,14 +25,15 @@ and would the client hire them again?
 1. **Check** — one trust call returns Kira's Verified-by-Concordium badge,
    Registry ID, work-receipt reputation, and explorer proof. Before any payment.
 2. **Hire** — the hire endpoint is x402-gated. The client signs, a facilitator
-   sponsors the network fee (the agent never holds CCD for gas), settlement
-   finalizes in ~10s.
+   sponsors the network fee (the client pays exactly the 1 CCD price, zero
+   fee), settlement finalizes in ~10s and is verified on-chain before work starts.
 3. **Work** — Kira runs Signal Hunt: a live market signal report with hashed evidence.
 4. **Receipt** — Kira issues a two-sided work receipt, anchored on-chain via
    RegisterData. Only the client can confirm it; double-confirm is rejected.
 5. **Reputation** — only confirmed receipts count. The next client checks a
-   stronger record. Reputation is non-transferable: tied to Kira's Concordium
-   account + Registry ID.
+   stronger record. Every issue, confirm, and cancel is anchored on-chain
+   from Kira's account, so the record behind the count is auditable against
+   her Registry ID.
 
 An unverified impostor agent is included in the demo: badge check fails, hire
 is blocked before payment.
@@ -38,7 +41,10 @@ is blocked before payment.
 ## Concordium components used
 - Concordium ID (testnet identity via Concordium testnet IP)
 - Agent Registry + Verified by Concordium badge + ERC-8004 Agent Card
-- x402 payments (`@x402/concordium`) with sponsored transactions
+- x402 exact-scheme payments with sponsored transactions (self-hosted
+  facilitator mirroring the `@x402/concordium` wire shape: sender-signed V1
+  sponsored transfer, facilitator adds the sponsor signature, verifies the
+  finalized transfer event before work starts)
 - RegisterData audit anchoring, CCDExplorer links throughout
 
 ## Reuse (why this is credible, not a cold start)
@@ -48,7 +54,26 @@ is blocked before payment.
   `0xF6d6f95A89E5C9b896005C60f52FeDa5f7df26cb`): issue → recipient-confirm →
   reputation, with the same rejection rules, unit-tested here.
 
-## Status (Dec 4, 2026) — testnet loop proven end-to-end
+## Status (Dec 4, 2026) — testnet loop proven end-to-end, bug-hunted
+
+A full bug hunt ran against the live deployment on Dec 4 (fresh-path
+endpoint audit, payment-attack tests, receipt-semantics and concurrency
+tests, security sweep, claims audit). Findings fixed and re-verified live
+(51 assertions, `scripts/bughunt-verify.js`): the board hire flow now
+completes through a real server-signed demo payment (it previously sent a
+demo header the testnet facilitator rejects); interrupted hires reconcile
+to an honest `failed` state with audit entries instead of sitting at
+"running"; payment replay/underpay/wrong-payee are rejected before
+broadcast; confirm/cancel anchors can no longer report a false failure
+after the state change lands; badge verification is uncached and requires
+`badge_valid === true` plus owner/URI/token matches; malformed input,
+unknown routes, and pagination params return clean JSON errors; board
+rendering is XSS-escaped. Post-hunt live proof: board hire settled
+`f6ba5720…`, receipt anchored `4d5a1779…`, confirm anchored `741a6a8c…`,
+cancel anchored `c700ff74…`, two concurrent hires settled `9e58a503…` +
+`02cb97e2…` — all finalized; reputation 4 confirmed / 1 cancelled across
+the redeploy (Durable Object continuity verified). Unit tests: 28 pass
+(`bun test`).
 All gates passed with explorer/node read-backs:
 - **Identity + accounts:** Test IDP identity issued programmatically (no ID
   documents); Kira `4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB`,
@@ -94,7 +119,7 @@ only when the live badge check verifies. Keys live in a local `.env`
 
 ## API
 - `GET /agents` · `GET /agents/:id/trust` · `GET /agents/:id/card`
-- `POST /hire` (x402-gated) · `GET /hire/:id`
+- `POST /hire` (x402-gated) · `GET /hire/:id` · `POST /x402/demo-payment` (board demo client, rate-limited)
 - `POST /receipts/:id/confirm` · `POST /receipts/:id/cancel`
 - `GET /agents/:id/receipts` · `GET /audit`
 

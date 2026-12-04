@@ -17,8 +17,8 @@ export class ReceiptStore {
   }
 
   issue({ issuer, recipient, category = 3, title, evidenceHash, evidenceURI = "", hireTxHash = "" }) {
-    if (!issuer) throw new Error("issuer required");
-    if (!recipient) throw new Error("recipient required");
+    if (!issuer || typeof issuer !== "string") throw new Error("issuer required");
+    if (!recipient || typeof recipient !== "string" || recipient.length > 100) throw new Error("recipient must be 1-100 chars");
     if (issuer === recipient) throw new Error("cannot issue to yourself");
     if (!Number.isInteger(category) || category < 0 || category >= CATEGORIES.length) throw new Error("invalid category");
     if (!title || title.length < 1 || title.length > 140) throw new Error("title must be 1-140 chars");
