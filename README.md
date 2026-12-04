@@ -72,8 +72,13 @@ rendering is XSS-escaped. Post-hunt live proof: board hire settled
 `f6ba5720…`, receipt anchored `4d5a1779…`, confirm anchored `741a6a8c…`,
 cancel anchored `c700ff74…`, two concurrent hires settled `9e58a503…` +
 `02cb97e2…` — all finalized; reputation 4 confirmed / 1 cancelled across
-the redeploy (Durable Object continuity verified). Unit tests: 28 pass
-(`bun test`).
+the redeploy (Durable Object continuity verified). Unit tests: 35 pass
+(`bun test`). Later Dec 4: CCDScan explorer links switched from
+path-style URLs (HTTP 404 on testnet.ccdscan.io) to the canonical
+drawer format (`?dentity=transaction&dhash=…` /
+`?dentity=account&daddress=…`); stored receipt/audit links are migrated
+on read, reputation 5 confirmed / 1 cancelled / 6 issued unchanged
+across the redeploy, drawer links verified HTTP 200 live.
 All gates passed with explorer/node read-backs:
 - **Identity + accounts:** Test IDP identity issued programmatically (no ID
   documents); Kira `4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB`,
@@ -90,7 +95,8 @@ All gates passed with explorer/node read-backs:
   sponsor covered it) → Signal Hunt report → receipt anchored
   (`cd15ac2a…b3132`) → client confirmed (`210d6eb1…a90da79`) → reputation
   incremented, double-confirm rejected. All txs independently read back as
-  finalized. Explorer: https://testnet.ccdscan.io
+  finalized. Explorer (CCDScan drawer links):
+  https://testnet.ccdscan.io/accounts?dentity=account&daddress=4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB
 
 ## Run it
 ```bash

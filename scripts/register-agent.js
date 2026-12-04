@@ -14,6 +14,7 @@ import { readFileSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { explorerTxUrl } from "../src/concordium.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_PATH = join(ROOT, ".env");
@@ -199,7 +200,7 @@ async function phaseRegister() {
   } else {
     const submitted = await submitContractUpdate({ contractIndex, contractSubindex, receiveName, paramHex });
     txHash = submitted.txHash;
-    log(`register tx finalized: ${txHash} — https://testnet.ccdscan.io/transactions/${txHash}`);
+    log(`register tx finalized: ${txHash} — ${explorerTxUrl(txHash)}`);
     tokenId = findTokenId(submitted.summary);
   }
   if (!tokenId) {
@@ -290,7 +291,7 @@ async function phaseBadgeRegister() {
   const receiveName = built.receive_name ?? "CIS-8004.setAgentUri";
   if (!paramHex || contractIndex == null) throw new Error("build_set_agent_uri result missing payload/contract — inspect log above");
   const { txHash } = await submitContractUpdate({ contractIndex, contractSubindex, receiveName, paramHex });
-  log(`setAgentUri tx finalized: ${txHash} — https://testnet.ccdscan.io/transactions/${txHash}`);
+  log(`setAgentUri tx finalized: ${txHash} — ${explorerTxUrl(txHash)}`);
   await sleep(5000);
   const check = await tool("check_badge", { network: "testnet", id: env.KIRA_BADGE }).catch((e) => ({ error: e.message }));
   log("check_badge:", JSON.stringify(check).slice(0, 600));

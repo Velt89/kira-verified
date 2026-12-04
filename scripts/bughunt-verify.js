@@ -43,7 +43,7 @@ async function api(path, opts = {}) {
 const post = (path, body, headers = {}) => api(path, { method: "POST", headers, body: typeof body === "string" ? body : JSON.stringify(body) });
 
 async function main() {
-  const { buildSponsoredPayment, getAccountBalance, getClient, waitFinalized } = await import("../src/concordium.js");
+  const { buildSponsoredPayment, explorerTxUrl, getAccountBalance, getClient, waitFinalized } = await import("../src/concordium.js");
   const clientAddress = process.env.CLIENT_ACCOUNT;
   const kiraAddress = process.env.KIRA_ACCOUNT;
   const sponsorAddress = process.env.SPONSOR_ACCOUNT;
@@ -159,7 +159,7 @@ async function main() {
     assert(Boolean(hash), `${label} tx hash present`);
     const s = await waitFinalized(client, hash, 60000);
     assert(Boolean(s.blockHash), `${label} finalized on-chain (${hash.slice(0, 12)}…)`);
-    console.log(`${label}: https://testnet.ccdscan.io/transactions/${hash}`);
+    console.log(`${label}: ${explorerTxUrl(hash)}`);
   }
 
   // --- rate limit (last: burns demo-payment quota) ---

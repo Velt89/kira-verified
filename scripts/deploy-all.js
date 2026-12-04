@@ -257,7 +257,7 @@ async function finishDeploy(env, deployed) {
   process.env.CONCORDIUM_TRANSPORT = "web";
   process.env.CHAIN_MODE = "testnet";
   for (const [k, v] of Object.entries(env)) if (!process.env[k]) process.env[k] = v;
-  const { getClient } = await import("../src/concordium.js");
+  const { explorerTxUrl, getClient } = await import("../src/concordium.js");
   const { web } = await import("../src/sdk-web.js");
   const client = await getClient();
   const readbacks = {};
@@ -270,7 +270,7 @@ async function finishDeploy(env, deployed) {
 
   // ---- Phase D: docs (local writes) ----
   const resultsPath = join(ROOT, "../goals/concordium-trusted-agents-dec-7-9-sprint/files/DRYRUN-RESULTS-DEC4.md");
-  appendFileSync(resultsPath, `\n## Cloudflare Workers deploy (batched run)\n- Live URL: ${workerUrl}\n- Worker id: ${deployed.workerId}, etag: ${deployed.etag}, bundle ${deployed.bundleBytes} bytes\n- Live verification: /health testnet ok; /agents/kira/trust badge verified (token ${env.KIRA_TOKEN_ID}); board HTML ok\n- Live hire e2e PASS; tx read-backs finalized: ${txHashes.map((h) => `${h} (${readbacks[h]})`).join("; ")}\n- Explorer: ${txHashes.map((h) => `https://testnet.ccdscan.io/transactions/${h}`).join(" ")}\n`);
+  appendFileSync(resultsPath, `\n## Cloudflare Workers deploy (batched run)\n- Live URL: ${workerUrl}\n- Worker id: ${deployed.workerId}, etag: ${deployed.etag}, bundle ${deployed.bundleBytes} bytes\n- Live verification: /health testnet ok; /agents/kira/trust badge verified (token ${env.KIRA_TOKEN_ID}); board HTML ok\n- Live hire e2e PASS; tx read-backs finalized: ${txHashes.map((h) => `${h} (${readbacks[h]})`).join("; ")}\n- Explorer: ${txHashes.map((h) => explorerTxUrl(h)).join(" ")}\n`);
   const readmePath = join(ROOT, "README.md");
   let readme = readFileSync(readmePath, "utf8");
   const liveBlock = `\n## Live demo\n\n${workerUrl} — Kira Verified on Cloudflare Workers (Concordium testnet, token ${env.KIRA_TOKEN_ID}, badge live-verified). Hire flow settles real sponsored x402 payments on testnet; receipts anchor via RegisterData.\n`;

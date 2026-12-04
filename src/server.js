@@ -122,7 +122,7 @@ app.get("/health", (c) => c.json({ ok: true, service: "kira-verified", chainMode
 app.get("/agents", async (c) => {
   const list = await Promise.all(getAgents().map(async (a) => {
     const t = await trustOf(c, a);
-    return { id: a.id, name: a.name, class: a.class, tagline: a.tagline, badge: t.badge, reputation: t.reputation, priceCcd: a.priceCcd, hireable: t.hireable };
+    return { id: a.id, name: a.name, class: a.class, tagline: a.tagline, badge: t.badge, reputation: t.reputation, priceCcd: a.priceCcd, hireable: t.hireable, account: t.account, accountExplorerUrl: t.accountExplorerUrl };
   }));
   return c.json({ agents: list });
 });

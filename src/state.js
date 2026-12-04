@@ -6,8 +6,34 @@
 // On-chain settlement + RegisterData anchors remain the durable record;
 // this state is the demo's working view of them.
 import { ReceiptStore } from "./receipts.js";
+import { explorerTxUrl, normalizeExplorerUrl } from "./concordium.js";
 
 const clone = (v) => (v == null ? v : structuredClone(v));
+
+// Explorer-link migration: snapshots persisted before the Dec 4 drawer-link
+// fix carry path-style CCDScan URLs (HTTP 404). Recompute every stored
+// explorer URL from its tx hash where one is recorded, and rewrite any
+// remaining legacy path-style URL. Idempotent; runs on restore (the Worker
+// re-persists the snapshot right after restore) and on every read-out.
+function normalizeReceipt(r) {
+  if (!r || typeof r !== "object") return r;
+  if (r.anchorTxHash) r.anchorExplorerUrl = explorerTxUrl(r.anchorTxHash);
+  else if (r.anchorExplorerUrl) r.anchorExplorerUrl = normalizeExplorerUrl(r.anchorExplorerUrl);
+  return r;
+}
+function normalizeHire(h) {
+  if (!h || typeof h !== "object") return h;
+  if (h.payment?.txHash) h.payment.explorerUrl = explorerTxUrl(h.payment.txHash);
+  else if (h.payment?.explorerUrl) h.payment.explorerUrl = normalizeExplorerUrl(h.payment.explorerUrl);
+  return h;
+}
+function normalizeAuditEvent(e) {
+  if (!e || typeof e !== "object") return e;
+  if (e.anchorTxHash) e.explorerUrl = explorerTxUrl(e.anchorTxHash);
+  else if (e.txHash) e.explorerUrl = explorerTxUrl(e.txHash);
+  else if (e.explorerUrl) e.explorerUrl = normalizeExplorerUrl(e.explorerUrl);
+  return e;
+}
 
 export class AppState {
   constructor(snapshot) {
@@ -37,6 +63,10 @@ export class AppState {
     this.audit = s.audit ?? [];
     this.nextHireId = s.nextHireId ?? this.hires.length;
     this.demoPaymentLog = s.demoPaymentLog ?? [];
+    // Migrate legacy path-style explorer URLs in the persisted snapshot.
+    this.store.receipts.forEach(normalizeReceipt);
+    this.hires.forEach(normalizeHire);
+    this.audit.forEach(normalizeAuditEvent);
     this.reconcileStuckHires();
   }
 
@@ -88,20 +118,20 @@ export class AppState {
     const issued = this.store.receipts.filter((r) => r.issuer === agentId);
     return {
       reputation: this.store.reputationOf(agentId),
-      lastReceipt: issued.length ? clone(issued[issued.length - 1]) : null,
+      lastReceipt: issued.length ? normalizeReceipt(clone(issued[issued.length - 1])) : null,
     };
   }
 
   async logAudit(type, detail) {
-    this.audit.push({ at: new Date().toISOString(), type, ...detail });
+    this.audit.push(normalizeAuditEvent({ at: new Date().toISOString(), type, ...detail }));
   }
 
   async getAudit() {
-    return clone(this.audit);
+    return clone(this.audit).map(normalizeAuditEvent);
   }
 
   async createHire(hire) {
-    const h = { id: this.nextHireId++, ...hire };
+    const h = normalizeHire({ id: this.nextHireId++, ...hire });
     this.hires.push(h);
     return clone(h);
   }
@@ -110,47 +140,48 @@ export class AppState {
     const h = this.hires.find((x) => x.id === Number(id));
     if (!h) return null;
     Object.assign(h, patch);
-    return clone(h);
+    return normalizeHire(clone(h));
   }
 
   async getHire(id) {
     const h = this.hires.find((x) => x.id === Number(id));
-    return h ? clone(h) : null;
+    return h ? normalizeHire(clone(h)) : null;
   }
 
   async getHireByReceipt(receiptId) {
     const h = this.hires.find((x) => x.receiptId === Number(receiptId));
-    return h ? clone(h) : null;
+    return h ? normalizeHire(clone(h)) : null;
   }
 
   async issueReceipt(args) {
-    return clone(this.store.issue(args));
+    return normalizeReceipt(clone(this.store.issue(args)));
   }
 
   async patchReceipt(id, patch) {
     const r = this.store.get(id);
     Object.assign(r, patch);
+    normalizeReceipt(r);
     return clone(r);
   }
 
   async confirmReceipt(id, caller) {
-    return clone(this.store.confirm(id, caller));
+    return normalizeReceipt(clone(this.store.confirm(id, caller)));
   }
 
   async cancelReceipt(id, caller) {
-    return clone(this.store.cancel(id, caller));
+    return normalizeReceipt(clone(this.store.cancel(id, caller)));
   }
 
   async getReceipt(id) {
     try {
-      return clone(this.store.get(id));
+      return normalizeReceipt(clone(this.store.get(id)));
     } catch {
       return null;
     }
   }
 
   async receiptsForAgent(agentId, opts) {
-    return clone(this.store.forAgent(agentId, opts));
+    return clone(this.store.forAgent(agentId, opts)).map(normalizeReceipt);
   }
 }
 

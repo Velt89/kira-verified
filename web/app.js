@@ -35,6 +35,7 @@ async function loadBoard() {
       <p class="muted">${esc(a.class)} — ${esc(a.tagline)}</p>
       <p class="muted">${esc(repLine(a.reputation))}</p>
       <p class="muted">Signal Hunt · ${esc(a.priceCcd)} CCD via x402 (fees sponsored)</p>
+      ${a.accountExplorerUrl ? `<p class="muted">Account: <a href="${esc(a.accountExplorerUrl)}" target="_blank" rel="noopener">${esc(String(a.account).slice(0, 12))}… on CCDScan</a></p>` : ""}
       <div class="row">
         <button class="ghost" onclick="checkTrust('${esc(a.id)}')">Check trust</button>
         <button ${a.hireable ? "" : "disabled"} onclick="hire('${esc(a.id)}')">${a.hireable ? "Hire" : "Hire blocked"}</button>
@@ -86,7 +87,7 @@ window.confirmReceipt = async () => {
 async function loadAudit() {
   const { data } = await api("/audit");
   if (!Array.isArray(data.events) || !data.events.length) return;
-  $("audit").innerHTML = data.events.map((e) => `<div class="step"><strong>${esc(e.type)}</strong> <span class="muted">${esc(e.at)}</span><br/><span class="muted">${esc(JSON.stringify(e))}</span></div>`).join("");
+  $("audit").innerHTML = data.events.map((e) => `<div class="step"><strong>${esc(e.type)}</strong> <span class="muted">${esc(e.at)}</span>${e.explorerUrl ? `<br/><a href="${esc(e.explorerUrl)}" target="_blank" rel="noopener">View transaction on CCDScan</a>` : ""}<br/><span class="muted">${esc(JSON.stringify(e))}</span></div>`).join("");
 }
 
 loadBoard(); loadAudit();

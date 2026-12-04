@@ -22,11 +22,25 @@ export function nodePort() {
 export const REGISTRY_INDEXER = "https://agent-registry-indexer.concordium.com";
 export const REGISTRY_MCP = "https://agent-registry-mcp.concordium.com";
 
+// CCDScan (testnet.ccdscan.io) uses drawer-style deep links. The
+// path-style forms (/transactions/<hash>, /accounts/<address>) return
+// HTTP 404 — verified live Dec 4, 2026. Always build links here.
 export function explorerTxUrl(txHash) {
-  return `${EXPLORER_BASE}/transactions/${txHash}`;
+  return `${EXPLORER_BASE}/transactions?dentity=transaction&dhash=${encodeURIComponent(txHash)}`;
 }
 export function explorerAccountUrl(address) {
-  return `${EXPLORER_BASE}/accounts/${address}`;
+  return `${EXPLORER_BASE}/accounts?dentity=account&daddress=${encodeURIComponent(address)}`;
+}
+
+// Rewrite a legacy path-style CCDScan URL to drawer format. Drawer URLs
+// and non-CCDScan values pass through unchanged; null-safe.
+export function normalizeExplorerUrl(url) {
+  if (typeof url !== "string" || !url) return url;
+  const tx = url.match(/\/transactions\/([A-Za-z0-9]+)(?:[?#].*)?$/);
+  if (tx && url.includes("ccdscan.io")) return explorerTxUrl(tx[1]);
+  const acct = url.match(/\/accounts\/([A-Za-z0-9]+)(?:[?#].*)?$/);
+  if (acct && url.includes("ccdscan.io")) return explorerAccountUrl(acct[1]);
+  return url;
 }
 
 export function chainMode() {

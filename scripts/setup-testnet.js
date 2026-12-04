@@ -10,6 +10,7 @@ import { randomBytes, createHash } from "node:crypto";
 import { readFileSync, writeFileSync, chmodSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
+import { explorerAccountUrl } from "../src/concordium.js";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const ENV_PATH = join(ROOT, ".env");
@@ -285,7 +286,7 @@ async function main() {
       }
     }
     if (!funded) throw new Error(`${role} faucet did not fund ${address}`);
-    log(`${role} balance: ${accounts[role].balanceCcd} CCD — https://testnet.ccdscan.io/accounts/${address}`);
+    log(`${role} balance: ${accounts[role].balanceCcd} CCD — ${explorerAccountUrl(address)}`);
   }
   log("GATE 1 PASS: identity + 3 funded accounts verified on-chain");
 
@@ -306,7 +307,7 @@ async function main() {
     accounts: Object.fromEntries(
       Object.entries(accounts).map(([role, a]) => [
         role,
-        { address: a.address, deployTx: a.deployTx, balanceCcd: a.balanceCcd, explorer: `https://testnet.ccdscan.io/accounts/${a.address}` },
+        { address: a.address, deployTx: a.deployTx, balanceCcd: a.balanceCcd, explorer: explorerAccountUrl(a.address) },
       ]),
     ),
     gate3Anchor: { txHash: anchor.txHash, explorerUrl: anchor.explorerUrl, anchoredHash: digest },
