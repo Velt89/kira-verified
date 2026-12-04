@@ -1,1 +1,23 @@
-{"dependencies":{"hono":"^4.6.0"},"description":"Kira Verified — check an agent's badge + work-receipt reputation before you pay. Concordium Trusted Agents Hackathon (Encode Club).","name":"kira-verified","private":true,"scripts":{"dev":"bun run src/server.js","dryrun":"bun run scripts/dryrun.js","start":"bun run src/server.js","test":"bun test"},"type":"module","version":"0.1.0"}
+{
+  "dependencies": {
+    "@concordium/node-sdk": "^9.4.0",
+    "@concordium/web-sdk": "^12.1.0",
+    "hono": "^4.6.0"
+  },
+  "description": "Kira Verified — check an agent's badge + work-receipt reputation before you pay. Concordium Trusted Agents Hackathon (Encode Club).",
+  "name": "kira-verified",
+  "private": true,
+  "scripts": {
+    "dev": "bun run src/server.js",
+    "dev:testnet": "CHAIN_MODE=testnet node src/server.js",
+    "dryrun": "bun run scripts/dryrun.js",
+    "setup-testnet": "node scripts/setup-testnet.js",
+    "register-card": "node scripts/register-agent.js card",
+    "register-agent": "node scripts/register-agent.js register",
+    "testnet-e2e": "node scripts/testnet-e2e.js",
+    "start": "bun run src/server.js",
+    "test": "bun test"
+  },
+  "type": "module",
+  "version": "0.1.0"
+}

@@ -1,30 +1,40 @@
-// x402 payment gate for POST /hire.
-// Shape follows @x402/concordium: unpaid request -> 402 + payment requirements;
-// paid request -> facilitator settles with sponsored fees (agent signs,
-// facilitator pays network fee) -> handler runs.
-// Dec 3 scaffold: demo settlement in CHAIN_MODE=demo. Dec 8: real facilitator
-// (@x402/concordium client/server/facilitator, self-hosted, sponsor funded).
-import { anchorHash, chainMode } from "./concordium.js";
+// x402 payment gate for POST /hire (exact scheme, Concordium sponsored tx).
+// Flow: unpaid request -> 402 + payment requirements; client signs a V1
+// sponsored transfer naming our facilitator (Sponsor account) as fee payer
+// and resends with x-payment: base64(signable tx JSON); the facilitator
+// verifies recipient/amount/sender/signature, adds the sponsor signature,
+// broadcasts, waits for ConcordiumBFT finalization (~10s), and verifies the
+// transfer event on-chain before the handler runs. This mirrors the
+// @x402/concordium exact-scheme wire shape (sender-signed V1 sponsored tx,
+// facilitator adds sponsor signature) with a self-hosted facilitator.
+// Demo mode keeps the labeled demo settlement for unit tests.
+import { anchorHash, chainMode, settleSponsoredPayment, accountEnv } from "./concordium.js";
 
 export function paymentRequirements(agent) {
+  const testnet = chainMode() === "testnet";
   return {
-    x402Version: 1,
+    x402Version: 2,
     accepts: [
       {
         scheme: "exact",
-        network: "concordium-testnet",
+        network: testnet ? "ccd:testnet" : "concordium-testnet (demo)",
         asset: "CCD",
-        amount: String(agent.priceCcd),
+        amount: String(agent.priceCcd * 1_000_000), // microCCD
         payTo: agent.account,
         resource: "/hire",
         description: `Hire ${agent.name} for Signal Hunt`,
-        extra: { sponsoredFees: true, facilitator: "self-hosted (Dec 8)" },
+        extra: {
+          sponsoredFees: true,
+          feePayer: testnet ? accountEnv("SPONSOR").address : "demo-sponsor",
+          facilitator: "self-hosted (kira-verified)",
+          paymentHeader: "x-payment: base64(signable V1 sponsored transfer JSON)",
+        },
       },
     ],
   };
 }
 
-export async function settlePayment(req, agent) {
+export async function settlePayment(req, agent, expectedFrom) {
   const header = req.header("x-payment");
   if (!header) return null;
   if (chainMode() === "demo") {
@@ -32,6 +42,9 @@ export async function settlePayment(req, agent) {
     const anchor = await anchorHash("x402-settle", { agent: agent.id, amount: agent.priceCcd });
     return { txHash: anchor.txHash, explorerUrl: anchor.explorerUrl, amount: agent.priceCcd, asset: "CCD", sponsored: true, mode: "demo" };
   }
-  // Dec 8: verify via @x402/concordium facilitator, sponsored settlement ~10s finality.
-  throw new Error("testnet x402 facilitator not wired yet — Dec 8 build");
+  return settleSponsoredPayment(header, {
+    expectedTo: agent.account,
+    expectedAmountCcd: agent.priceCcd,
+    expectedFrom: expectedFrom && expectedFrom.startsWith("3") ? expectedFrom : undefined,
+  });
 }

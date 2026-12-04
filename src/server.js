@@ -71,11 +71,10 @@ app.post("/hire", async (c) => {
     logAudit("hire-blocked", { agentId: agent.id, reason: "no verified badge" });
     return c.json({ error: "agent is not verified — hire blocked before payment", agentId: agent.id }, 403);
   }
-  const payment = await settlePayment(c.req, agent).catch((e) => ({ error: e.message }));
+  const clientId = body.clientId ?? "demo-client";
+  const payment = await settlePayment(c.req, agent, clientId).catch((e) => ({ error: e.message }));
   if (!payment) return c.json(paymentRequirements(agent), 402);
   if (payment.error) return c.json({ error: payment.error }, 402);
-
-  const clientId = body.clientId ?? "demo-client";
   const hire = { id: nextHireId++, agentId: agent.id, clientId, quest: body.quest ?? "signal-hunt", status: "paid", payment, createdAt: new Date().toISOString() };
   hires.push(hire);
   logAudit("hire-paid", { hireId: hire.id, agentId: agent.id, clientId, txHash: payment.txHash, explorerUrl: payment.explorerUrl });
@@ -152,8 +151,36 @@ const appJs = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
 app.get("/", (c) => c.html(indexHtml));
 app.get("/app.js", (c) => c.body(appJs, 200, { "Content-Type": "text/javascript" }));
 
-if (import.meta.main) {
+const isMain =
+  typeof Bun !== "undefined"
+    ? import.meta.main
+    : process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+if (isMain) {
   const port = Number(process.env.PORT ?? 8787);
   console.log(`kira-verified listening on http://localhost:${port} (CHAIN_MODE=${chainMode()})`);
-  Bun.serve({ port, fetch: app.fetch });
+  if (typeof Bun !== "undefined") {
+    Bun.serve({ port, fetch: app.fetch });
+  } else {
+    // Node path (testnet mode runs under Node: Bun cannot load the
+    // Concordium web SDK). Minimal fetch<->http adapter, no extra deps.
+    const { createServer } = await import("node:http");
+    createServer(async (req, res) => {
+      try {
+        const chunks = [];
+        for await (const chunk of req) chunks.push(chunk);
+        const body = Buffer.concat(chunks);
+        const request = new Request(`http://localhost:${port}${req.url}`, {
+          method: req.method,
+          headers: req.headers,
+          body: ["GET", "HEAD"].includes(req.method) ? undefined : body,
+        });
+        const response = await app.fetch(request);
+        res.writeHead(response.status, Object.fromEntries(response.headers.entries()));
+        res.end(Buffer.from(await response.arrayBuffer()));
+      } catch (e) {
+        res.writeHead(500, { "Content-Type": "application/json" });
+        res.end(JSON.stringify({ error: `adapter: ${e.message}` }));
+      }
+    }).listen(port);
+  }
 }
