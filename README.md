@@ -5,6 +5,15 @@
 Built for the Concordium Trusted Agents Hackathon (Encode Club × Concordium).
 Submit by Dec 10, 2026, 06:59 WIB. Testnet only.
 
+## Live demo
+
+**https://kira-verified.aditzgraha.workers.dev** — Cloudflare Workers, Concordium
+testnet mode. Open the board, check Kira's trust record, hire her over x402
+(sponsored settlement), watch the receipt anchor and confirm. The full loop was
+verified end-to-end against this URL on Dec 4, 2026 (settlement
+`678c61fc…`, receipt anchor `ba97e3c6…`, confirm anchor `64fcee09…`, all
+finalized on testnet).
+
 ## The problem
 Anyone can claim to be a trusted agent. Badge checks prove *identity*, but
 nothing proves *accountability after payment* — did the agent do the work,

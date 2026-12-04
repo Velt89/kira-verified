@@ -2,6 +2,7 @@
   "dependencies": {
     "@concordium/node-sdk": "^9.4.0",
     "@concordium/web-sdk": "^12.1.0",
+    "@noble/ed25519": "^3.2.0",
     "hono": "^4.6.0"
   },
   "description": "Kira Verified — check an agent's badge + work-receipt reputation before you pay. Concordium Trusted Agents Hackathon (Encode Club).",
@@ -19,5 +20,8 @@
     "test": "bun test"
   },
   "type": "module",
-  "version": "0.1.0"
+  "version": "0.1.0",
+  "devDependencies": {
+    "wrangler": "^4.171.0"
+  }
 }

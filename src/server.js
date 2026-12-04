@@ -1,24 +1,22 @@
 import { Hono } from "hono";
-import { readFileSync } from "node:fs";
-import { ReceiptStore, hashEvidence } from "./receipts.js";
-import { AGENTS, getAgent, verifyBadge } from "./registry.js";
+import { getAgents, getAgent, verifyBadge } from "./registry.js";
 import { paymentRequirements, settlePayment } from "./x402.js";
 import { runSignalHunt } from "./quest.js";
 import { anchorHash, chainMode, explorerAccountUrl } from "./concordium.js";
+import { localState } from "./state.js";
+import { indexHtml, appJs } from "./web-assets.js";
 
-export const store = new ReceiptStore();
-export const hires = [];
-export const audit = [];
-let nextHireId = 0;
-
-function logAudit(type, detail) {
-  audit.push({ at: new Date().toISOString(), type, ...detail });
+// State backend: the KiraState Durable Object on Cloudflare Workers
+// (binding KIRA_STATE), the in-memory singleton everywhere else. Both
+// expose the same async API (src/state.js).
+function state(c) {
+  const ns = c.env?.KIRA_STATE;
+  return ns ? ns.get(ns.idFromName("kira-verified")) : localState;
 }
 
-async function trustOf(agent) {
+async function trustOf(c, agent) {
   const badge = await verifyBadge(agent);
-  const reputation = store.reputationOf(agent.id);
-  const receipts = store.forAgent(agent.id, { limit: 5 }).filter((r) => r.issuer === agent.id);
+  const { reputation, lastReceipt } = await state(c).trustData(agent.id);
   return {
     agentId: agent.id,
     name: agent.name,
@@ -30,7 +28,7 @@ async function trustOf(agent) {
     priceCcd: agent.priceCcd,
     skills: agent.skills,
     reputation,
-    lastReceipt: receipts.length ? receipts[receipts.length - 1] : null,
+    lastReceipt,
     hireable: badge.verified,
     chainMode: chainMode(),
   };
@@ -41,8 +39,8 @@ export const app = new Hono();
 app.get("/health", (c) => c.json({ ok: true, service: "kira-verified", chainMode: chainMode() }));
 
 app.get("/agents", async (c) => {
-  const list = await Promise.all(AGENTS.map(async (a) => {
-    const t = await trustOf(a);
+  const list = await Promise.all(getAgents().map(async (a) => {
+    const t = await trustOf(c, a);
     return { id: a.id, name: a.name, class: a.class, tagline: a.tagline, badge: t.badge, reputation: t.reputation, priceCcd: a.priceCcd, hireable: t.hireable };
   }));
   return c.json({ agents: list });
@@ -51,7 +49,7 @@ app.get("/agents", async (c) => {
 app.get("/agents/:id/trust", async (c) => {
   const agent = getAgent(c.req.param("id"));
   if (!agent) return c.json({ error: "agent not found" }, 404);
-  return c.json(await trustOf(agent));
+  return c.json(await trustOf(c, agent));
 });
 
 app.get("/agents/:id/card", (c) => {
@@ -63,26 +61,33 @@ app.get("/agents/:id/card", (c) => {
 
 // x402-gated hire. Unverified agents are blocked BEFORE payment.
 app.post("/hire", async (c) => {
+  const st = state(c);
   const body = await c.req.json().catch(() => ({}));
   const agent = getAgent(body.agentId ?? "kira");
   if (!agent) return c.json({ error: "agent not found" }, 404);
   const badge = await verifyBadge(agent);
   if (!badge.verified) {
-    logAudit("hire-blocked", { agentId: agent.id, reason: "no verified badge" });
+    await st.logAudit("hire-blocked", { agentId: agent.id, reason: "no verified badge" });
     return c.json({ error: "agent is not verified — hire blocked before payment", agentId: agent.id }, 403);
   }
   const clientId = body.clientId ?? "demo-client";
   const payment = await settlePayment(c.req, agent, clientId).catch((e) => ({ error: e.message }));
   if (!payment) return c.json(paymentRequirements(agent), 402);
   if (payment.error) return c.json({ error: payment.error }, 402);
-  const hire = { id: nextHireId++, agentId: agent.id, clientId, quest: body.quest ?? "signal-hunt", status: "paid", payment, createdAt: new Date().toISOString() };
-  hires.push(hire);
-  logAudit("hire-paid", { hireId: hire.id, agentId: agent.id, clientId, txHash: payment.txHash, explorerUrl: payment.explorerUrl });
+  let hire = await st.createHire({ agentId: agent.id, clientId, quest: body.quest ?? "signal-hunt", status: "paid", payment, createdAt: new Date().toISOString() });
+  await st.logAudit("hire-paid", { hireId: hire.id, agentId: agent.id, clientId, txHash: payment.txHash, explorerUrl: payment.explorerUrl });
 
-  // Kira works, then issues the receipt. (Dec 7+: same flow, real anchors.)
-  hire.status = "running";
-  const { report, evidenceHash } = await runSignalHunt();
-  const receipt = store.issue({
+  // Kira works, then issues the receipt. Post-payment failures surface the
+  // stage + message (the hire stays "running" for inspection; payment is
+  // already settled and auditable via the hire-paid event).
+  hire = await st.patchHire(hire.id, { status: "running" });
+  let report, evidenceHash;
+  try {
+    ({ report, evidenceHash } = await runSignalHunt());
+  } catch (e) {
+    return c.json({ error: `signal hunt failed: ${e.message}`, hireId: hire.id, stage: "work" }, 500);
+  }
+  let receipt = await st.issueReceipt({
     issuer: agent.id,
     recipient: clientId,
     category: 3,
@@ -91,70 +96,76 @@ app.post("/hire", async (c) => {
     evidenceURI: `kira-verified://hire/${hire.id}`,
     hireTxHash: payment.txHash,
   });
-  const anchor = await anchorHash("receipt-issued", { receiptId: receipt.id, evidenceHash });
-  receipt.anchorTxHash = anchor.txHash;
-  receipt.anchorExplorerUrl = anchor.explorerUrl;
-  hire.status = "receipt-issued";
-  hire.report = report;
-  hire.receiptId = receipt.id;
-  logAudit("receipt-issued", { hireId: hire.id, receiptId: receipt.id, evidenceHash, anchorTxHash: anchor.txHash, explorerUrl: anchor.explorerUrl });
+  let anchor;
+  try {
+    anchor = await anchorHash("receipt-issued", { receiptId: receipt.id, evidenceHash });
+  } catch (e) {
+    return c.json({ error: `receipt anchor failed: ${e.message}`, hireId: hire.id, receiptId: receipt.id, stage: "anchor" }, 500);
+  }
+  receipt = await st.patchReceipt(receipt.id, { anchorTxHash: anchor.txHash, anchorExplorerUrl: anchor.explorerUrl });
+  hire = await st.patchHire(hire.id, { status: "receipt-issued", report, receiptId: receipt.id });
+  await st.logAudit("receipt-issued", { hireId: hire.id, receiptId: receipt.id, evidenceHash, anchorTxHash: anchor.txHash, explorerUrl: anchor.explorerUrl });
 
-  return c.json({ hire, receipt, trust: await trustOf(agent) }, 201);
+  return c.json({ hire, receipt, trust: await trustOf(c, agent) }, 201);
 });
 
-app.get("/hire/:id", (c) => {
-  const hire = hires.find((h) => h.id === Number(c.req.param("id")));
+app.get("/hire/:id", async (c) => {
+  const st = state(c);
+  const hire = await st.getHire(c.req.param("id"));
   if (!hire) return c.json({ error: "hire not found" }, 404);
-  return c.json({ hire, receipt: hire.receiptId != null ? store.get(hire.receiptId) : null });
+  return c.json({ hire, receipt: hire.receiptId != null ? await st.getReceipt(hire.receiptId) : null });
 });
 
 app.post("/receipts/:id/confirm", async (c) => {
+  const st = state(c);
   const body = await c.req.json().catch(() => ({}));
   try {
-    const receipt = store.confirm(c.req.param("id"), body.caller);
+    let receipt = await st.confirmReceipt(c.req.param("id"), body.caller);
     const anchor = await anchorHash("receipt-confirmed", { receiptId: receipt.id, confirmedAt: receipt.confirmedAt });
-    receipt.confirmAnchorTxHash = anchor.txHash;
-    const hire = hires.find((h) => h.receiptId === receipt.id);
-    if (hire) hire.status = "confirmed";
-    logAudit("receipt-confirmed", { receiptId: receipt.id, by: body.caller, anchorTxHash: anchor.txHash, explorerUrl: anchor.explorerUrl });
+    receipt = await st.patchReceipt(receipt.id, { confirmAnchorTxHash: anchor.txHash });
+    const hire = (await st.getHireByReceipt?.(receipt.id)) ?? null;
+    if (hire) await st.patchHire(hire.id, { status: "confirmed" });
+    await st.logAudit("receipt-confirmed", { receiptId: receipt.id, by: body.caller, anchorTxHash: anchor.txHash, explorerUrl: anchor.explorerUrl });
     const agent = getAgent(receipt.issuer);
-    return c.json({ receipt, trust: agent ? await trustOf(agent) : null });
+    return c.json({ receipt, trust: agent ? await trustOf(c, agent) : null });
   } catch (e) {
     return c.json({ error: e.message }, 400);
   }
 });
 
 app.post("/receipts/:id/cancel", async (c) => {
+  const st = state(c);
   const body = await c.req.json().catch(() => ({}));
   try {
-    const receipt = store.cancel(c.req.param("id"), body.caller);
-    logAudit("receipt-cancelled", { receiptId: receipt.id, by: body.caller });
+    const receipt = await st.cancelReceipt(c.req.param("id"), body.caller);
+    await st.logAudit("receipt-cancelled", { receiptId: receipt.id, by: body.caller });
     return c.json({ receipt });
   } catch (e) {
     return c.json({ error: e.message }, 400);
   }
 });
 
-app.get("/agents/:id/receipts", (c) => {
+app.get("/agents/:id/receipts", async (c) => {
   const agent = getAgent(c.req.param("id"));
   if (!agent) return c.json({ error: "agent not found" }, 404);
   const offset = Number(c.req.query("offset") ?? 0);
   const limit = Math.min(50, Number(c.req.query("limit") ?? 20));
-  return c.json({ receipts: store.forAgent(agent.id, { offset, limit }) });
+  return c.json({ receipts: await state(c).receiptsForAgent(agent.id, { offset, limit }) });
 });
 
-app.get("/audit", (c) => c.json({ chainMode: chainMode(), events: audit }));
+app.get("/audit", async (c) => c.json({ chainMode: chainMode(), events: await state(c).getAudit() }));
 
-// Static web (board / profile / hire / audit in one page for the sprint demo)
-const indexHtml = readFileSync(new URL("../web/index.html", import.meta.url), "utf8");
-const appJs = readFileSync(new URL("../web/app.js", import.meta.url), "utf8");
+// Static web (board / profile / hire / audit in one page for the sprint
+// demo), inlined at build time — Workers has no fs at runtime.
 app.get("/", (c) => c.html(indexHtml));
 app.get("/app.js", (c) => c.body(appJs, 200, { "Content-Type": "text/javascript" }));
 
 const isMain =
   typeof Bun !== "undefined"
     ? import.meta.main
-    : process.argv[1] && import.meta.url === new URL(`file://${process.argv[1]}`).href;
+    : typeof process !== "undefined" &&
+      process.argv?.[1] &&
+      import.meta.url === new URL(`file://${process.argv[1]}`).href;
 if (isMain) {
   const port = Number(process.env.PORT ?? 8787);
   console.log(`kira-verified listening on http://localhost:${port} (CHAIN_MODE=${chainMode()})`);

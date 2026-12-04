@@ -11,8 +11,14 @@
 import { createHash } from "node:crypto";
 
 export const EXPLORER_BASE = "https://testnet.ccdscan.io";
-export const NODE_ADDRESS = process.env.CONCORDIUM_NODE_ADDRESS || "grpc.testnet.concordium.com";
-export const NODE_PORT = Number(process.env.CONCORDIUM_NODE_PORT || 20000);
+// Read lazily: on Workers, env bindings land in process.env at fetch time,
+// after module evaluation.
+export function nodeAddress() {
+  return process.env.CONCORDIUM_NODE_ADDRESS || "grpc.testnet.concordium.com";
+}
+export function nodePort() {
+  return Number(process.env.CONCORDIUM_NODE_PORT || 20000);
+}
 export const REGISTRY_INDEXER = "https://agent-registry-indexer.concordium.com";
 export const REGISTRY_MCP = "https://agent-registry-mcp.concordium.com";
 
@@ -41,6 +47,12 @@ let sdkPromise = null;
 async function loadSdk() {
   if (!sdkPromise) {
     sdkPromise = (async () => {
+      // Web transport (Workers/browsers): narrow SDK assembly only —
+      // no node-sdk, no grpc-js, no wallet WASM (see src/sdk-web.js).
+      if (process.env.CONCORDIUM_TRANSPORT === "web") {
+        const { web } = await import("./sdk-web.js");
+        return { web };
+      }
       const web = await import("@concordium/web-sdk");
       const node = await import("@concordium/node-sdk");
       const grpc = await import("@grpc/grpc-js");
@@ -60,11 +72,11 @@ export async function getClient() {
       // sandboxed egress proxies commonly refuse CONNECT to port 20000,
       // which surfaces as "No connection established" in grpc-js.
       if (process.env.CONCORDIUM_TRANSPORT === "web") {
-        return new web.ConcordiumGRPCWebClient(`https://${NODE_ADDRESS}`, NODE_PORT);
+        return new web.ConcordiumGRPCWebClient(`https://${nodeAddress()}`, nodePort());
       }
       const clientOptions =
         process.env.CONCORDIUM_GRPC_USE_PROXY === "1" ? {} : { "grpc.enable_http_proxy": 0 };
-      return node.createConcordiumClient(NODE_ADDRESS, NODE_PORT, grpc.credentials.createSsl(), {
+      return node.createConcordiumClient(nodeAddress(), nodePort(), grpc.credentials.createSsl(), {
         clientOptions,
       });
     })();

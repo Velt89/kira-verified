@@ -3,3 +3,8 @@ node_modules/
 .identity.json
 *.log
 .DS_Store
+dist/
+dist-min/
+.wrangler/
+.dev.vars
+dist-worker/

@@ -1,0 +1,22 @@
+name = "kira-verified"
+main = "src/worker.js"
+compatibility_date = "2025-04-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[[durable_objects.bindings]]
+name = "KIRA_STATE"
+class_name = "KiraState"
+
+[[migrations]]
+tag = "v1"
+new_sqlite_classes = ["KiraState"]
+
+[vars]
+CHAIN_MODE = "testnet"
+CONCORDIUM_TRANSPORT = "web"
+KIRA_ACCOUNT = "4TGBSRz86UWAJFUvduwNiQeGUpaYyrUG42G8E8wSyYRvfk2gKB"
+SPONSOR_ACCOUNT = "3FfwSexbWmv1FAPwtTXHekqF3gTj2LDwS7SY6c7eR1AK71mhFJ"
+KIRA_TOKEN_ID = "1721"
+KIRA_BADGE = "JyP9XNumfBkcXHGCbemcF"
+KIRA_CARD_HASH = "78f634afeeaf382b6284fa38a9ef627a188217e027bc73091d9dc2a26001070d"
